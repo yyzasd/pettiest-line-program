@@ -9,12 +9,17 @@ this entry is one concrete absurd scene with exact numbers and a twist
 at the end.
 """
 
+import argparse
 import os
+import sys
 
 ENTRY = (
     "The parking app charged me $0.00, then fined me $35 "
     "for not paying the $0.00 on time."
 )
+
+MAX_CHARS = 140
+FORBIDDEN_PHRASES = ("button", "tab", "progress bar", "99 percent")
 
 # Why this line, over the other drafts:
 # - "The thermostat let me turn the heat up, waited until I left the
@@ -35,20 +40,59 @@ ENTRY = (
 # else will copy.
 
 
-def main() -> None:
-    # Guard the bounty gate: one line, 1-140 chars, no line breaks,
-    # and it must name the program and what it did to the person.
-    assert 1 <= len(ENTRY) <= 140, f"entry is {len(ENTRY)} chars"
-    assert "\n" not in ENTRY and "\r" not in ENTRY
-    assert ENTRY.endswith(".")
-    assert "parking app" in ENTRY and "$0.00" in ENTRY and "$35" in ENTRY
+def validate_entry(entry: str) -> int:
+    """Check the entry against the bounty gate.
+
+    Returns the entry length. Raises ValueError with a specific
+    message on the first failing rule, so a bad entry fails loudly
+    instead of silently writing an invalid file.
+    """
+    if not entry:
+        raise ValueError("entry is empty")
+    if len(entry) > MAX_CHARS:
+        raise ValueError(
+            f"entry is {len(entry)} chars, over the {MAX_CHARS}-char limit"
+        )
+    if "\n" in entry or "\r" in entry:
+        raise ValueError("entry must be a single line, no line breaks")
+    if not entry.endswith("."):
+        raise ValueError("entry must end with a period")
+    for required in ("parking app", "$0.00", "$35"):
+        if required not in entry:
+            raise ValueError(f"entry must name the program and the fine: missing {required!r}")
     # Must not recycle the description's own examples.
-    assert not any(w in ENTRY.lower() for w in
-                   ("button", "tab", "progress bar", "99 percent"))
-    os.makedirs("/output", exist_ok=True)
-    with open("/output/entry.txt", "w", encoding="utf-8") as f:
-        f.write(ENTRY)
+    lowered = entry.lower()
+    for phrase in FORBIDDEN_PHRASES:
+        if phrase in lowered:
+            raise ValueError(f"entry reuses the bounty description's example: {phrase!r}")
+    return len(entry)
+
+
+def write_entry(entry: str, path: str = "/output/entry.txt") -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(entry)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="validate the entry only, without writing /output/entry.txt",
+    )
+    args = parser.parse_args(argv)
+    try:
+        length = validate_entry(ENTRY)
+    except ValueError as exc:
+        print(f"invalid entry: {exc}", file=sys.stderr)
+        return 1
+    if args.check:
+        print(f"entry OK: {length} chars, 1 line")
+        return 0
+    write_entry(ENTRY)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
